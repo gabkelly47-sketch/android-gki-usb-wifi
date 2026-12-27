@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       kbranch: android15-6.6
-        description: "ACK branch matching your kernel: android12-5.10 | android13-5.15 | android14-5.15 | android14-6.1 | android15-6.6 | android16-6.12"
+        description: "ACK branch matching your kernel: anandroid15-6.6"
         required: true
         default: "android15-6.6"
       kcommit: 1481f35a31c
@@ -23,11 +23,11 @@ on:
         required: true
         default: "y"
       lto: none
-        description: "LTO mode to match device: full | thin | none"
+        description: "LTO mode to match device: none"
         required: true
         default: "none"
       driver: rtl88xxau_oot
-        description: "Driver: mt76x2u | mt76x0u | mt7601u | rt2800usb | ath9k_htc | rtl8xxxu | rtl88xxau_oot"
+        description: "Driver: rtl88xxau_oot"
         required: true
         default: "rtl88xxau_oot"
       usb_id:
@@ -35,11 +35,11 @@ on:
         required: false
         default: ""
       oot_repo: https://github.com/morrownr/8821au-20210708
-        description: "For rtl88xxau_oot only: git URL of the out-of-tree driver"
+        description: "For rtl88xxau_oot only: https://github.com/morrownr/8821au-20210708"
         required: false
         default: "https://github.com/morrownr/8821au-20210708 "
       oot_branch: main
-        description: "For rtl88xxau_oot only: branch/tag of that repo"
+        description: "For rtl88xxau_oot only: https://github.com/morrownr/8821au-20210708"
         required: main
         default: "v5.6.4.2"
 
