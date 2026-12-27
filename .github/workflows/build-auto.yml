@@ -6,40 +6,48 @@ name: Build Wi-Fi modules (parametrized)
 on:
   workflow_dispatch:
     inputs:
-      kbranch: android15-6.6
+      kbranch:
         description: "ACK branch matching your kernel: android15-6.6"
         required: true
         default: "android13-5.15"
-      kcommit: 1481f35a31c
-        description: "Exact ACK commit from detect.sh, or 'auto' to use the newest commit on kbranch (use auto when your own commit isn't public)."
+
+      kcommit:
+        description: "Exact ACK commit from detect.sh, or 'auto'"
         required: true
         default: "4ea0fcb5d1308f2f5a5dec0a3a5c8f1b261e00c7"
+
       clang_ver:
-        description: "Android Clang version (e.g. clang-r450784e). See device-profile.txt / notes."
+        description: "Android Clang version, for example clang-r450784e"
         required: true
         default: "clang-r450784e"
-      btf: y
-        description: "Keep CONFIG_DEBUG_INFO_BTF? (y = device has BTF=y)"
+
+      btf:
+        description: "Keep CONFIG_DEBUG_INFO_BTF? y or n"
         required: true
         default: "y"
-      lto: none
-        description: "LTO mode to match device: full | thin | none"
+
+      lto:
+        description: "LTO mode: full, thin, or none"
         required: true
         default: "full"
-      driver: rtl88xxau_oot
-        description: "Driver: mt76x2u | mt76x0u | mt7601u | rt2800usb | ath9k_htc | rtl8xxxu | rtl88xxau_oot"
+
+      driver:
+        description: "Driver to build"
         required: true
         default: "mt76x2u"
+
       usb_id:
-        description: "Your adapter's USB ID from detect.sh, e.g. 2357:010c. Optional; only needed when it differs from the driver's default."
+        description: "Optional adapter USB ID, for example 2357:010c"
         required: false
         default: ""
-      oot_repo: https://github.com/morrownr/8821au-20210708
-        description: "For rtl88xxau_oot only: git URL of the out-of-tree driver"
+
+      oot_repo:
+        description: "Out-of-tree driver repository"
         required: false
         default: "https://github.com/aircrack-ng/rtl8812au"
-      oot_branch: main
-        description: "For rtl88xxau_oot only: branch/tag of that repo"
+
+      oot_branch:
+        description: "Out-of-tree driver branch or tag"
         required: false
         default: "v5.6.4.2"
 
