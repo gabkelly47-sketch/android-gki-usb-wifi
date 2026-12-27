@@ -1,5 +1,12 @@
 name: Build Wi-Fi modules (parametrized)
 
+permissions:
+  contents: read
+
+concurrency:
+  group: build-auto-${{ github.ref }}
+  cancel-in-progress: true
+
 # Fill these from your device-profile.txt (produced by scripts/detect.sh).
 # Defaults are the known-good Teclast P30T / UMS9230 reference values, so on
 # that device you can just press Run with no changes.
@@ -7,57 +14,132 @@ on:
   workflow_dispatch:
     inputs:
       kbranch:
-        description: "ACK branch matching your kernel: android12-5.10 | android13-5.15 | android14-5.15 | android14-6.1 | android15-6.6 | android16-6.12"
+        description: "ACK branch matching your kernel: android15-6.6"
         required: true
         default: "android13-5.15"
+        type: choice
+        options:
+          - android12-5.10
+          - android13-5.15
+          - android14-5.15
+          - android14-6.1
+          - android15-6.6
+          - android16-6.12
+
       kcommit:
-        description: "Exact ACK commit from detect.sh, or 'auto' to use the newest commit on kbranch (use auto when your own commit isn't public)."
+        description: "Exact ACK commit from detect.sh, or 'auto'"
         required: true
         default: "4ea0fcb5d1308f2f5a5dec0a3a5c8f1b261e00c7"
+
       clang_ver:
-        description: "Android Clang version (e.g. clang-r450784e). See device-profile.txt / notes."
+        description: "Android Clang version, for example clang-r450784e"
         required: true
         default: "clang-r450784e"
+
       btf:
-        description: "Keep CONFIG_DEBUG_INFO_BTF? (y = device has BTF=y)"
+        description: "Keep CONFIG_DEBUG_INFO_BTF? y or n"
         required: true
         default: "y"
+        type: choice
+        options: ["y", "n"]
+
       lto:
-        description: "LTO mode to match device: full | thin | none"
+        description: "LTO mode: full, thin, or none"
         required: true
         default: "full"
+        type: choice
+        options: ["full", "thin", "none"]
+
       driver:
-        description: "Driver: mt76x2u | mt76x0u | mt7601u | rt2800usb | ath9k_htc | rtl8xxxu | rtl88xxau_oot"
+        description: "Driver to build"
         required: true
         default: "mt76x2u"
+        type: choice
+        options:
+          - mt76x2u
+          - mt76x0u
+          - mt7601u
+          - rt2800usb
+          - ath9k_htc
+          - rtl8xxxu
+          - rtl88xxau_oot
+
       usb_id:
-        description: "Your adapter's USB ID from detect.sh, e.g. 2357:010c. Optional; only needed when it differs from the driver's default."
+        description: "Optional adapter USB ID, for example 2357:010c"
         required: false
         default: ""
+
       oot_repo:
-        description: "For rtl88xxau_oot only: git URL of the out-of-tree driver"
+        description: "Out-of-tree driver repository"
         required: false
         default: "https://github.com/aircrack-ng/rtl8812au"
+
       oot_branch:
-        description: "For rtl88xxau_oot only: branch/tag of that repo"
+        description: "Out-of-tree driver branch or tag"
         required: false
         default: "v5.6.4.2"
 
 jobs:
   build:
     runs-on: ubuntu-22.04
+    timeout-minutes: 180
+    env:
+      KBRANCH: ${{ inputs.kbranch }}
+      KCOMMIT_INPUT: ${{ inputs.kcommit }}
+      CLANG_VER: ${{ inputs.clang_ver }}
+      BTF_MODE: ${{ inputs.btf }}
+      LTO_MODE: ${{ inputs.lto }}
+      DRIVER: ${{ inputs.driver }}
+      USB_ID: ${{ inputs.usb_id }}
+      OOT_REPO: ${{ inputs.oot_repo }}
+      OOT_BRANCH: ${{ inputs.oot_branch }}
+    defaults:
+      run:
+        shell: bash -euo pipefail {0}
     steps:
       - name: Checkout repo (needed for packaging/ templates)
         uses: actions/checkout@v4
 
       - name: Show inputs
         run: |
-          echo "branch  = ${{ github.event.inputs.kbranch }}"
-          echo "commit  = ${{ github.event.inputs.kcommit }}"
-          echo "clang   = ${{ github.event.inputs.clang_ver }}"
-          echo "btf     = ${{ github.event.inputs.btf }}"
-          echo "lto     = ${{ github.event.inputs.lto }}"
-          echo "driver  = ${{ github.event.inputs.driver }}"
+          echo "branch  = $KBRANCH"
+          echo "commit  = $KCOMMIT_INPUT"
+          echo "clang   = $CLANG_VER"
+          echo "btf     = $BTF_MODE"
+          echo "lto     = $LTO_MODE"
+          echo "driver  = $DRIVER"
+
+      - name: Validate inputs
+        run: |
+          case "$KCOMMIT_INPUT" in
+            ""|auto|AUTO|tip|latest|head|HEAD) ;;
+            *)
+              [[ "$KCOMMIT_INPUT" =~ ^[0-9a-fA-F]{40}$ ]] || {
+                echo "::error::kcommit must be a 40-character SHA or 'auto'"
+                exit 1
+              }
+              ;;
+          esac
+          [[ "$CLANG_VER" =~ ^clang-[A-Za-z0-9._-]+$ ]] || {
+            echo "::error::clang_ver must be a clang release name"
+            exit 1
+          }
+          if [[ -n "$USB_ID" ]]; then
+            [[ "$USB_ID" =~ ^[0-9a-fA-F]{4}:[0-9a-fA-F]{4}$ ]] || {
+              echo "::error::usb_id must use VID:PID format, for example 2357:010c"
+              exit 1
+            }
+          fi
+          if [[ "$DRIVER" == "rtl88xxau_oot" ]]; then
+            [[ "$OOT_REPO" =~ ^https://[^[:space:]]+$ ]] || {
+              echo "::error::OOT_REPO must be an HTTPS git URL"
+              exit 1
+            }
+            [[ "$OOT_BRANCH" =~ ^[A-Za-z0-9._/-]+$ ]] || {
+              echo "::error::OOT_BRANCH contains unsupported characters"
+              exit 1
+            }
+          fi
 
       - name: Free disk space
         run: |
@@ -72,12 +154,8 @@ jobs:
           pahole --version
 
       - name: Resolve and verify kernel commit
-        env:
-          BR: ${{ github.event.inputs.kbranch }}
-          IN: ${{ github.event.inputs.kcommit }}
         run: |
-          set -e
-          H="$IN"
+          H="$KCOMMIT_INPUT"
 
           # 'auto' = newest commit on the branch. This is the path to use when
           # your own kernel's commit isn't on ACK (custom/repacked GKI kernels):
@@ -85,14 +163,14 @@ jobs:
           # different commit in the same KMI generation often still matches.
           case "$H" in
             ""|auto|AUTO|tip|latest|head|HEAD)
-              echo "resolving newest commit on $BR ..."
-              JSON=$(curl -sf "https://android.googlesource.com/kernel/common/+log/refs/heads/$BR?n=1&format=JSON" | tail -n +2)
+              echo "resolving newest commit on $KBRANCH ..."
+              JSON=$(curl -fsSL "https://android.googlesource.com/kernel/common/+log/refs/heads/$KBRANCH?n=1&format=JSON" | tail -n +2)
               H=$(printf '%s' "$JSON" | grep -o '"commit": *"[0-9a-f]\{40\}"' | head -1 | grep -o '[0-9a-f]\{40\}')
               if [ -z "$H" ]; then
-                echo "::error::Could not resolve the newest commit on branch '$BR'. Check the branch name against https://source.android.com/docs/core/architecture/kernel/android-common"
+                echo "::error::Could not resolve the newest commit on branch '$KBRANCH'. Check the branch name against https://source.android.com/docs/core/architecture/kernel/android-common"
                 exit 1
               fi
-              echo "$BR tip = $H"
+              echo "$KBRANCH tip = $H"
               ;;
           esac
 
@@ -134,8 +212,6 @@ jobs:
 
       - name: Patch drivers for GKI KMI limits
         working-directory: ks
-        env:
-          DRIVER: ${{ github.event.inputs.driver }}
         run: |
           # GKI trims symbol exports to the KMI list (CONFIG_TRIM_UNUSED_KSYMS).
           # A driver can build fine yet fail to load with "Unknown symbol X"
@@ -162,7 +238,7 @@ jobs:
       - name: Fetch Android Clang
         run: |
           mkdir -p clang
-          CV="${{ github.event.inputs.clang_ver }}"
+          CV="$CLANG_VER"
           got=0
           fetch() {  # retry a URL up to 3 times before giving up on it
             for try in 1 2 3; do
@@ -191,17 +267,13 @@ jobs:
           # Catch shell syntax errors in this workflow early (a bad line
           # continuation used to fail 4 minutes in, after the clang download).
           echo "checking driver case block syntax..."
-          sh -n .github/workflows/../../scripts/detect.sh && echo "detect.sh OK"
+          sh -n scripts/detect.sh && echo "detect.sh OK"
           sh -n scripts/install.sh && echo "install.sh OK"
           sh -n packaging/service.sh && echo "service.sh OK"
           sh -n packaging/action.sh && echo "action.sh OK"
 
       - name: Configure
         working-directory: ks
-        env:
-          DRIVER: ${{ github.event.inputs.driver }}
-          BTF: ${{ github.event.inputs.btf }}
-          LTO: ${{ github.event.inputs.lto }}
         run: |
           export PATH=$GITHUB_WORKSPACE/clang/bin:$PATH
 
@@ -254,22 +326,24 @@ jobs:
                 CONFIG_WLAN_VENDOR_REALTEK=y \
                 CONFIG_RTL8XXXU=m CONFIG_RTL8XXXU_UNTESTED=y >> arch/arm64/configs/gki_defconfig ;;
             rtl88xxau_oot)
-              # out-of-tree (RTL8812AU/8814AU/8821AU) - built in a later step.
-              # Only mac80211/cfg80211 base is needed here; driver brings the rest.
-              echo "CONFIG_MAC80211=m" >> arch/arm64/configs/gki_defconfig ;;
+              # The out-of-tree driver supplies its own wireless stack.
+              ;;
             *)
               echo "::error::Unknown driver $DRIVER"; exit 1 ;;
           esac
 
           make LLVM=1 ARCH=arm64 O=out gki_defconfig
 
-          if [ "$BTF" != "y" ]; then
+          if [ "$BTF_MODE" = "y" ]; then
+            ./scripts/config --file out/.config -e DEBUG_INFO_BTF
+          else
             ./scripts/config --file out/.config -d DEBUG_INFO_BTF
           fi
-          case "$LTO" in
+          case "$LTO_MODE" in
+            full) ./scripts/config --file out/.config -e LTO_CLANG_FULL -d LTO_CLANG_THIN ;;
             thin) ./scripts/config --file out/.config -d LTO_CLANG_FULL -e LTO_CLANG_THIN ;;
             none) ./scripts/config --file out/.config -d LTO_CLANG_FULL -d LTO_CLANG_THIN -e LTO_NONE ;;
-            *)    : ;;
+            *) echo "::error::Invalid LTO mode: $LTO_MODE"; exit 1 ;;
           esac
 
           make LLVM=1 ARCH=arm64 O=out olddefconfig
@@ -299,24 +373,21 @@ jobs:
           make LLVM=1 ARCH=arm64 O=out -j$(nproc)
 
       - name: Build out-of-tree Realtek driver
-        if: ${{ github.event.inputs.driver == 'rtl88xxau_oot' }}
-        env:
-          OOT_REPO: ${{ github.event.inputs.oot_repo }}
-          OOT_BRANCH: ${{ github.event.inputs.oot_branch }}
+        if: ${{ inputs.driver == 'rtl88xxau_oot' }}
         run: |
           export PATH=$GITHUB_WORKSPACE/clang/bin:$PATH
-          git clone --depth 1 -b "$OOT_BRANCH" "$OOT_REPO" oot || \
-          git clone --depth 1 "$OOT_REPO" oot
+          git clone --depth 1 --branch "$OOT_BRANCH" -- "$OOT_REPO" oot
           cd oot
           echo "Building $(basename "$OOT_REPO") @ $OOT_BRANCH against prepared kernel..."
           # Most rtl88xxau Makefiles accept KSRC + cross vars
-          make -j$(nproc) \
+          if ! make -j$(nproc) \
             KSRC="$GITHUB_WORKSPACE/ks/out" \
             ARCH=arm64 \
             CROSS_COMPILE=aarch64-linux-gnu- \
-            LLVM=1 CC=clang LD=ld.lld \
-            || { echo "::warning::OOT build failed with LLVM; retrying with default toolchain"; \
-                 make -j$(nproc) KSRC="$GITHUB_WORKSPACE/ks/out" ARCH=arm64 || true; }
+            LLVM=1 CC=clang LD=ld.lld; then
+            echo "::warning::OOT build failed with LLVM; retrying with default toolchain"
+            make -j$(nproc) KSRC="$GITHUB_WORKSPACE/ks/out" ARCH=arm64
+          fi
           find . -name "*.ko" -exec ls -la {} \;
 
       - name: Show module_layout CRC
@@ -327,7 +398,6 @@ jobs:
           grep -w module_layout out/Module.symvers || echo "not found"
 
       - name: Collect modules
-        if: always()
         run: |
           mkdir -p ko
           # in-tree
@@ -340,19 +410,42 @@ jobs:
           cp ks/out/Module.symvers ko/ 2>/dev/null || true
           echo "--- collected ---"; ls -la ko/
 
+      - name: Verify selected driver module
+        run: |
+          case "$DRIVER" in
+            mt76x2u)  LEAF="mt76x2u.ko" ;;
+            mt76x0u)  LEAF="mt76x0u.ko" ;;
+            mt7601u)  LEAF="mt7601u.ko" ;;
+            rt2800usb) LEAF="rt2800usb.ko" ;;
+            ath9k_htc) LEAF="ath9k_htc.ko" ;;
+            rtl8xxxu) LEAF="rtl8xxxu.ko" ;;
+            rtl88xxau_oot)
+              LEAF=$(find ko -maxdepth 1 -name "*.ko" -printf '%f\n' \
+                | grep -E '(^|_)(88|8821|8812|8814)' | head -1 || true)
+              if [[ -z "$LEAF" ]]; then
+                echo "::error::No RTL88xx out-of-tree .ko module was produced"
+                exit 1
+              fi
+              ;;
+          esac
+          if [[ "$DRIVER" != "rtl88xxau_oot" && ! -f "ko/$LEAF" ]]; then
+            echo "::error::Selected $DRIVER module was not produced: $LEAF"
+            exit 1
+          fi
+          echo "Verified selected module: $LEAF"
+          echo "SELECTED_LEAF=$LEAF" >> "$GITHUB_ENV"
+
       - name: Package Magisk/KernelSU module
         id: pkg
-        if: always()
         run: |
-          set -e
-          COMMIT="${KCOMMIT:-${{ github.event.inputs.kcommit }}}"
+          COMMIT="${KCOMMIT:-$KCOMMIT_INPUT}"
           # KCOMMIT is only unset if the resolve step failed; don't name a package
           # after a placeholder like "auto".
           case "$COMMIT" in
             *[!0-9a-fA-F]*|"") echo "packaging: no resolved commit ($COMMIT) - skipping"; exit 0 ;;
           esac
           SHORT="$(echo "$COMMIT" | cut -c1-12)"
-          DRIVER="${{ github.event.inputs.driver }}"
+          DRIVER="$DRIVER"
 
           # map driver -> USB bind name + firmware files to bundle
           case "$DRIVER" in
@@ -362,14 +455,15 @@ jobs:
             rt2800usb) DRVNAME=rt2800usb; LEAF=rt2800usb.ko; FW=""; USBID="148f:5370" ;;
             ath9k_htc) DRVNAME=ath9k_htc; LEAF=ath9k_htc.ko; FW="ath9k_htc/htc_9271-1.4.0.fw ath9k_htc/htc_7010-1.4.0.fw"; USBID="0cf3:9271" ;;
             rtl8xxxu) DRVNAME=rtl8xxxu; LEAF=rtl8xxxu.ko; FW="rtlwifi/rtl8188eufw.bin rtlwifi/rtl8192eu_nic.bin rtlwifi/rtl8192cufw_TMSC.bin"; USBID="0bda:8179" ;;
-            *) echo "packaging: unsupported driver $DRIVER for Magisk zip (in-tree only)"; exit 0 ;;
+            rtl88xxau_oot) DRVNAME=rtl88xxau; LEAF="$SELECTED_LEAF"; FW=""; USBID="0bda:8812" ;;
+            *) echo "::error::Unsupported driver $DRIVER"; exit 1 ;;
           esac
 
           # One driver covers many adapters, so the default USB ID above is only
           # a guess. detect.sh prints the real one; pass it as the usb_id input
           # and service.sh will bind the right device at boot.
-          if [ -n "${{ github.event.inputs.usb_id }}" ]; then
-            USBID="${{ github.event.inputs.usb_id }}"
+          if [ -n "$USB_ID" ]; then
+            USBID="$USB_ID"
             echo "packaging: USB ID overridden -> $USBID"
           fi
 
@@ -394,7 +488,8 @@ jobs:
               cp "$PKG/firmware/$f" "$PKG/firmware/$(basename "$f")"
               echo "fw: $f (+ flat copy)"
             else
-              echo "WARN: fw $f missing"
+              echo "::error::Required firmware file is missing: $f"
+              exit 1
             fi
           done
 
@@ -441,7 +536,6 @@ jobs:
           echo "zipname=gki-usb-wifi-${SHORT}-${DRIVER}" >> "$GITHUB_OUTPUT"
 
       - name: Upload Magisk module (flashable as-is)
-        if: always()
         uses: actions/upload-artifact@v4
         with:
           # The downloaded file is named after this and contains the module tree
@@ -450,7 +544,6 @@ jobs:
           path: pkg/
 
       - uses: actions/upload-artifact@v4
-        if: always()
         with:
           name: modules
           path: ko/
