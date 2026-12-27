@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       kbranch: android15-6.6
-        description: "ACK branch matching your kernel: android12-5.10 | android13-5.15 | android14-5.15 | android14-6.1 | android15-6.6 | android16-6.12"
+        description: "ACK branch matching your kernel: android15-6.6"
         required: true
         default: "android13-5.15"
       kcommit: 1481f35a31c
