@@ -6,41 +6,41 @@ name: Build Wi-Fi modules (parametrized)
 on:
   workflow_dispatch:
     inputs:
-      kbranch:
+      kbranch: android15-6.6
         description: "ACK branch matching your kernel: android12-5.10 | android13-5.15 | android14-5.15 | android14-6.1 | android15-6.6 | android16-6.12"
         required: true
-        default: "android13-5.15"
-      kcommit:
+        default: "android15-6.6"
+      kcommit: 1481f35a31c
         description: "Exact ACK commit from detect.sh, or 'auto' to use the newest commit on kbranch (use auto when your own commit isn't public)."
         required: true
-        default: "4ea0fcb5d1308f2f5a5dec0a3a5c8f1b261e00c7"
+        default: "1481f35a31c"
       clang_ver:
         description: "Android Clang version (e.g. clang-r450784e). See device-profile.txt / notes."
         required: true
         default: "clang-r450784e"
-      btf:
+      btf: y
         description: "Keep CONFIG_DEBUG_INFO_BTF? (y = device has BTF=y)"
         required: true
         default: "y"
-      lto:
+      lto: none
         description: "LTO mode to match device: full | thin | none"
         required: true
-        default: "full"
-      driver:
+        default: "none"
+      driver: rtl88xxau_oot
         description: "Driver: mt76x2u | mt76x0u | mt7601u | rt2800usb | ath9k_htc | rtl8xxxu | rtl88xxau_oot"
         required: true
-        default: "mt76x2u"
+        default: "rtl88xxau_oot"
       usb_id:
         description: "Your adapter's USB ID from detect.sh, e.g. 2357:010c. Optional; only needed when it differs from the driver's default."
         required: false
         default: ""
-      oot_repo:
+      oot_repo: https://github.com/morrownr/8821au-20210708
         description: "For rtl88xxau_oot only: git URL of the out-of-tree driver"
         required: false
-        default: "https://github.com/aircrack-ng/rtl8812au"
-      oot_branch:
+        default: "https://github.com/morrownr/8821au-20210708 "
+      oot_branch: main
         description: "For rtl88xxau_oot only: branch/tag of that repo"
-        required: false
+        required: main
         default: "v5.6.4.2"
 
 jobs:
